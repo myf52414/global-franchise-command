@@ -52,6 +52,9 @@ export type KycReviewableDoc = {
   reviewedAt?: string | null;
   reviewNote?: string | null;
   submittedBy?: string | null;
+  franchiseId?: string | null;
+  contentType?: string | null;
+  storagePath?: string | null;
   local?: boolean;
 };
 
@@ -108,15 +111,17 @@ export function KycSubmitDialog({
   open,
   onClose,
   franchises,
+  initialFranchiseId,
   onSubmit,
 }: {
   open: boolean;
   onClose: () => void;
   franchises: Array<{ id: string; company: string }>;
+  initialFranchiseId?: string;
   onSubmit: (payload: {
     franchiseId: string;
     franchise: string;
-    docs: Array<{ name: string; size: number; type: string; kind: KycDocKind }>;
+    docs: Array<{ file: File; name: string; size: number; type: string; kind: KycDocKind }>;
   }) => Promise<void>;
 }) {
   const [docs, setDocs] = useState<SubmitDoc[]>([]);
@@ -172,10 +177,18 @@ export function KycSubmitDialog({
     setErrors({});
     setBusy(true);
     try {
+      const selectedDocs = parsed.data.docs.map((doc, index) => ({
+        ...doc,
+        file: docs[index]?.file,
+      }));
+      if (selectedDocs.some((doc) => !doc.file)) {
+        setErrors({ form: "One or more selected files are no longer available. Add them again." });
+        return;
+      }
       await onSubmit({
         franchiseId: parsed.data.franchiseId,
         franchise: franchise.company,
-        docs: parsed.data.docs,
+        docs: selectedDocs as Array<(typeof selectedDocs)[number] & { file: File }>,
       });
       reset();
       onClose();
@@ -223,22 +236,31 @@ export function KycSubmitDialog({
           >
             Franchise <span className="text-destructive">*</span>
           </label>
-          <select
-            id="kyc-franchise"
-            name="franchiseId"
-            defaultValue=""
-            className="w-full rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-ring)]"
-            aria-invalid={!!errors.franchiseId}
-          >
-            <option value="" disabled>
-              Select a franchise…
-            </option>
-            {franchises.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.company}
+          {initialFranchiseId ? (
+            <>
+              <input type="hidden" name="franchiseId" value={initialFranchiseId} />
+              <div className="rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] text-foreground">
+                {franchises.find((f) => f.id === initialFranchiseId)?.company ?? "Selected franchise"}
+              </div>
+            </>
+          ) : (
+            <select
+              id="kyc-franchise"
+              name="franchiseId"
+              defaultValue=""
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-ring)]"
+              aria-invalid={!!errors.franchiseId}
+            >
+              <option value="" disabled>
+                Select a franchise…
               </option>
-            ))}
-          </select>
+              {franchises.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.company}
+                </option>
+              ))}
+            </select>
+          )}
           {errors.franchiseId && <p className="mt-1 text-[11.5px] text-destructive">{errors.franchiseId}</p>}
         </div>
 
@@ -351,6 +373,18 @@ export function KycReviewDialog({
   };
 
   const decidable = !!doc && !doc.local && doc.kycStatus !== "approved" && doc.kycStatus !== "rejected";
+  const openDocument = async () => {
+    if (!doc?.storagePath) return;
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data, error: signedUrlError } = await supabase.storage
+      .from("kyc-documents")
+      .createSignedUrl(doc.storagePath, 60);
+    if (signedUrlError || !data?.signedUrl) {
+      setError("The uploaded file could not be opened.");
+      return;
+    }
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <Modal
@@ -426,6 +460,11 @@ export function KycReviewDialog({
                 </>
               )}
             </dl>
+            {doc.storagePath && (
+              <Btn variant="outline" className="mt-3" onClick={() => void openDocument()}>
+                <FileText className="h-3.5 w-3.5" /> Open submitted file
+              </Btn>
+            )}
             {doc.reviewNote && (
               <p className="mt-2 border-t border-border pt-2 text-[11.5px] text-muted-foreground">
                 Previous note: {doc.reviewNote}

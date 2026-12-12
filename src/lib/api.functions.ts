@@ -217,7 +217,28 @@ export const listDocuments = createServerFn({ method: "GET" }).handler(async () 
     .select("*")
     .order("uploaded_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return (data ?? []).map((doc) => ({
+  type WorkflowDocument = {
+    id: string;
+    name: string;
+    category: string;
+    kind: string;
+    franchise: string | null;
+    scope: string;
+    target_id: string;
+    target_label: string;
+    size: number;
+    status: string;
+    uploaded_at: string;
+    franchise_id: string | null;
+    kyc_status: string | null;
+    submitted_by: string | null;
+    reviewer: string | null;
+    reviewed_at: string | null;
+    review_note: string | null;
+    content_type: string | null;
+    storage_path: string | null;
+  };
+  return ((data ?? []) as unknown as WorkflowDocument[]).map((doc) => ({
     id: doc.id,
     name: doc.name,
     category: doc.category,
@@ -229,8 +250,137 @@ export const listDocuments = createServerFn({ method: "GET" }).handler(async () 
     size: doc.size,
     status: doc.status,
     uploadedAt: doc.uploaded_at,
+    franchiseId: doc.franchise_id,
+    kycStatus: doc.kyc_status,
+    submittedBy: doc.submitted_by,
+    reviewer: doc.reviewer,
+    reviewedAt: doc.reviewed_at,
+    reviewNote: doc.review_note,
+    contentType: doc.content_type,
+    storagePath: doc.storage_path,
   }));
 });
+
+export const saveKycDocuments = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        franchiseId: z.string().uuid(),
+        franchise: z.string().min(1).max(200),
+        submittedBy: z.string().min(1).max(120),
+        documents: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(160),
+              category: z.literal("kyc"),
+              kind: z.enum(["kyc_id", "kyc_address", "incorporation", "tax", "other"]),
+              franchiseId: z.string().uuid(),
+              franchise: z.string().min(1).max(200),
+              targetId: z.string().uuid(),
+              targetLabel: z.string().min(1).max(200),
+              size: z.number().int().positive().max(10 * 1024 * 1024),
+              contentType: z.enum(["application/pdf", "image/png", "image/jpeg"]),
+              storagePath: z.string().min(1).max(500),
+            }),
+          )
+          .min(1)
+          .max(20),
+      })
+      .superRefine((value, ctx) => {
+        for (const [index, document] of value.documents.entries()) {
+          if (
+            document.franchiseId !== value.franchiseId ||
+            document.targetId !== value.franchiseId ||
+            !document.storagePath.startsWith(`${value.franchiseId}/`)
+          ) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["documents", index],
+              message: "KYC documents must be linked to the selected franchise.",
+            });
+          }
+        }
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { panelClient } = await import("./api.server");
+    const db = panelClient();
+    const rows = data.documents.map((document) => ({
+      name: document.name,
+      category: "kyc",
+      kind: document.kind,
+      franchise: document.franchise,
+      franchise_id: document.franchiseId,
+      scope: "franchise",
+      target_id: document.targetId,
+      target_label: document.targetLabel,
+      size: document.size,
+      status: "pending_review",
+      kyc_status: "submitted",
+      submitted_by: data.submittedBy,
+      content_type: document.contentType,
+      storage_path: document.storagePath,
+    }));
+    const { data: saved, error } = await db
+      .from("documents")
+      .insert(rows as never)
+      .select("id, name");
+    if (error) throw new Error(error.message);
+
+    const { error: auditError } = await db.from("audit_log").insert({
+      actor: data.submittedBy,
+      action: "kyc.submit",
+      target: data.franchiseId,
+      scope: "franchise",
+      meta: `Submitted ${rows.length} KYC document${rows.length === 1 ? "" : "s"} for ${data.franchise}`,
+    });
+    if (auditError) throw new Error(auditError.message);
+    return { ok: true, count: saved?.length ?? 0 };
+  });
+
+export const reviewKycDocument = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        action: z.enum(["under_review", "approved", "rejected"]),
+        reviewer: z.string().min(1).max(120),
+        note: z.string().max(1000).default(""),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { panelClient } = await import("./api.server");
+    const db = panelClient();
+    const { data: updated, error } = await db
+      .from("documents")
+      .update({
+        kyc_status: data.action,
+        status: data.action === "approved" ? "verified" : data.action === "rejected" ? "rejected" : "pending_review",
+        reviewer: data.reviewer,
+        reviewed_at: new Date().toISOString(),
+        review_note: data.note || null,
+      } as never)
+      .eq("id", data.id)
+      .eq("category", "kyc")
+      .in("kyc_status", ["submitted", "under_review"])
+      .select("id, franchise_id, name")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!updated) throw new Error("This KYC document has already received a final decision.");
+
+    const actionLabel = data.action === "under_review" ? "started review of" : `${data.action} KYC document`;
+    const { error: auditError } = await db.from("audit_log").insert({
+      actor: data.reviewer,
+      action: `kyc.${data.action}`,
+      target: updated.franchise_id ?? updated.id,
+      scope: "franchise",
+      meta: `${actionLabel} ${updated.name}${data.note ? ` · ${data.note}` : ""}`,
+    });
+    if (auditError) throw new Error(auditError.message);
+    return { ok: true };
+  });
 
 export const listAudit = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) =>

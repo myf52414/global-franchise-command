@@ -196,6 +196,14 @@ export type DocumentRecord = {
   size: number;
   status: string;
   uploadedAt: string;
+  franchiseId: string | null;
+  kycStatus: string | null;
+  submittedBy: string | null;
+  reviewer: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  contentType: string | null;
+  storagePath: string | null;
 };
 
 const STALE = 30_000;

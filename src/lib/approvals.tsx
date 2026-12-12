@@ -51,6 +51,14 @@ export type StoredDocument = {
   uploadedBy: string;
   uploadedAt: string;
   status: "attached" | "pending_review" | "verified";
+  kycStatus?: string;
+  submittedBy?: string | null;
+  reviewer?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+  franchiseId?: string | null;
+  contentType?: string | null;
+  storagePath?: string | null;
 };
 
 type RegisterDocsInput = {
