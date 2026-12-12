@@ -30,6 +30,7 @@ export type Database = {
           submitted_at: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           applicant_name: string
           city?: string
@@ -72,6 +73,7 @@ export type Database = {
           scope: string
           target: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor?: string
@@ -105,6 +107,7 @@ export type Database = {
           scope_value: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           basis?: string
@@ -147,6 +150,7 @@ export type Database = {
           tax: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           adjustment?: number
           approver?: string | null
@@ -202,6 +206,7 @@ export type Database = {
           target_label: string
           uploaded_at: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           created_at?: string
@@ -252,6 +257,7 @@ export type Database = {
           tier: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           city?: string
           code: string
@@ -308,6 +314,7 @@ export type Database = {
           type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           country?: string
@@ -362,6 +369,7 @@ export type Database = {
           stage: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company?: string
           country?: string
@@ -409,6 +417,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           compliance_cleared?: boolean
           created_at?: string
@@ -469,6 +478,7 @@ export type Database = {
           state: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assigned_to?: string | null
           city?: string
